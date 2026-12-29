@@ -1,0 +1,408 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover,interactive-widget=resizes-content">
+<title>T.A.R.S.</title>
+<meta name="theme-color" content="#000000"><link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="icon-192.png">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#000;--fg:#39ff88;--muted:#22a75a;--line:#0f4024;--accent:#39ff88;color-scheme:dark}
+*{box-sizing:border-box;margin:0}
+html,body{height:100%;overflow:hidden}
+body{background:var(--bg);color:var(--fg);font:14px/1.5 'IBM Plex Mono',monospace}
+#app{height:100dvh;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+h1,h2,strong,b{color:var(--accent);font-weight:600}h2{font-size:15px}
+small,.muted,em{color:var(--muted)}
+input,button{font:inherit;color:var(--fg);background:var(--bg);border:1px solid var(--line);padding:9px 12px;min-width:0}
+input{font-size:16px;width:100%}button{cursor:pointer;min-height:42px}
+input:focus,button:focus-visible{outline:1px solid var(--accent)}
+.primary{border-color:var(--accent);color:var(--accent)}
+.center{padding:24px;text-align:center;margin:auto}
+.login{max-width:380px;margin:12vh auto;padding:20px;display:grid;gap:12px}
+.row{display:flex;gap:8px}
+.shell{height:100%;display:grid;grid-template-columns:300px minmax(0,1fr)}
+aside,main{display:flex;flex-direction:column;min-height:0;min-width:0}aside{border-right:1px solid var(--line)}
+header,footer,.composer{display:flex;gap:8px;align-items:center;padding:8px;border-bottom:1px solid var(--line)}
+header h2{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}footer button{flex:1}
+nav,.log,.settings{flex:1;min-height:0;overflow-y:auto}
+.item{display:grid;grid-template-columns:minmax(0,1fr) auto;width:100%;text-align:left;border-width:0 0 1px}
+.item.active{border-left:2px solid var(--accent)}.preview{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.dot{display:inline-block;width:7px;height:7px;border:1px solid var(--muted);margin-right:6px}.dot.on{background:var(--accent);border-color:var(--accent)}
+.log{padding:0 12px}article{padding:8px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}article p{white-space:pre-wrap}
+article.own{padding-left:12%;text-align:right}.own strong{color:var(--fg)}
+.actions{display:flex;flex-wrap:wrap;gap:4px;justify-content:flex-end;align-items:center}article:not(.own) .actions{justify-content:flex-start}
+.actions button,.file button{font-size:11px;min-height:36px;padding:2px 8px;color:var(--muted);margin-left:4px}
+.composer{border-top:1px solid var(--line);border-bottom:0}.composer input{flex:1}
+.prompt{color:var(--accent);max-width:45%}
+.file{padding:4px 8px}.error{color:var(--accent);padding:4px 12px}
+.terminal pre{font:inherit;white-space:pre-wrap;overflow-wrap:anywhere}
+.settings{padding:16px;display:flex;flex-direction:column;gap:10px;align-items:flex-start}.settings .row{width:100%;max-width:420px}
+.overlay{position:fixed;inset:0;background:var(--bg);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:16px}.overlay img{max-width:100%;max-height:80%}
+.back{display:none}
+@media(max-width:720px){.shell{grid-template-columns:minmax(0,1fr)}.shell main,.shell.open aside{display:none}.shell.open main{display:flex}.back{display:block}aside{border:0}}
+.pane{flex:1;min-height:0;display:flex;flex-direction:column}.pre{white-space:pre-wrap;overflow-wrap:anywhere}.file:empty{display:none}
+.more summary{list-style:none;cursor:pointer;display:inline-block;padding:6px 14px;color:var(--muted)}.more summary::-webkit-details-marker{display:none}
+.more{position:relative;display:inline-block}.menu{position:absolute;top:100%;left:0;z-index:5;background:var(--bg);display:flex;flex-direction:column;border:1px solid var(--accent);width:200px;white-space:nowrap}.own .menu{left:auto;right:0}.menu.up{top:auto;bottom:100%}.menu button{border:0;text-align:left}
+.quote{border-left:2px solid var(--line);padding-left:8px;color:var(--muted);text-align:left}::placeholder{color:var(--muted)}
+</style></head><body><div id="app"></div>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.js"></script>
+<script>
+// ===== CONFIGURATION: paste your publishable (anon) key between the quotes. Never the service_role key. =====
+const SUPABASE_URL = 'https://heqxsbiaigunxnluwuxk.supabase.co';
+const SUPABASE_KEY = 'sb_publishable__xXaUnMKySzQok-l-DpYwQ_Kd2wUqUX';
+const sb = SUPABASE_KEY ? supabase.createClient(SUPABASE_URL, SUPABASE_KEY) : null;
+const ok = ({ data, error }) => { if (error) throw error; return data; };
+async function invoke(fn, body) {
+  const { data, error } = await sb.functions.invoke(fn, { body });
+  if (error) { const j = await error.context?.json?.().catch(() => null); throw new Error(j?.error || error.message); }
+  return data;
+}
+async function login(username, password) {
+  ok(await sb.auth.setSession(await invoke('tars-gateway', { action: 'login', username, password })));
+}
+const forgot = username => invoke('tars-gateway', { action: 'forgot', username });
+const logout = () => sb.auth.signOut();
+const changePassword = async password => ok(await sb.auth.updateUser({ password }));
+const myProfile = async id => ok(await sb.from('profiles').select('id,username,display_name,role,status').eq('id', id).single());
+const FIELDS = '*, message_attachments(*), message_receipts(user_id)';
+const bucket = () => sb.storage.from('attachments');
+const TYPES = ['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'application/pdf'];
+async function loadInbox(uid) {
+  const [people, members, recent] = await Promise.all([
+    sb.from('profiles').select('id,username,display_name,status').then(ok),
+    sb.from('conversation_members').select('conversation_id,user_id').then(ok),
+    sb.from('messages').select(FIELDS).order('created_at', { ascending: false }).limit(500).then(ok),
+  ]);
+  const { data: del } = await sb.from('message_deletions').select('message_id').eq('user_id', uid);
+  const hidden = new Set((del || []).map(d => d.message_id));
+  return { people, members, hidden, recent: recent.filter(m => !hidden.has(m.id)) };
+}
+const openDirect = async target_user => ok(await sb.rpc('create_direct_conversation', { target_user }));
+const loadMessages = async cid => ok(await sb.from('messages').select(FIELDS)
+  .eq('conversation_id', cid).order('created_at', { ascending: false }).limit(200)).reverse();
+async function send(cid, uid, text, file, replyTo) {
+  const prefix = replyTo ? `[reply:${replyTo}]\n` : '';
+  const path = file && `${cid}/${uid}/${crypto.randomUUID()}`;
+  if (file) ok(await bucket().upload(path, file, { contentType: file.type }));
+  let msg;
+  try {
+    msg = ok(await sb.from('messages').insert({ conversation_id: cid, sender_id: uid, content: prefix + (text || file.name),
+      message_type: !file ? 'text' : file.type.startsWith('image/') ? 'image' : 'file' }).select().single());
+    if (file) {
+      ok(await sb.from('message_attachments').insert({ message_id: msg.id, conversation_id: cid, uploader_id: uid,
+        file_name: file.name, storage_path: path, mime_type: file.type, file_size: file.size }));
+      // Touch the message so the recipient's realtime feed reloads with the attachment
+      ok(await sb.from('messages').update({ edited_at: new Date().toISOString() }).eq('id', msg.id));
+    }
+  } catch (e) {
+    if (msg && file) await sb.from('messages').update({ deleted_for_everyone: true }).eq('id', msg.id);
+    if (file) await bucket().remove([path]);
+    throw e;
+  }
+}
+const deleteForMe = async (message_id, user_id) => ok(await sb.from('message_deletions').insert({ message_id, user_id }));
+async function deleteForEveryone(m) {
+  const paths = m.message_attachments.map(a => a.storage_path);
+  ok(await sb.from('messages').update({ deleted_for_everyone: true }).eq('id', m.id).select('id').single());
+  if (paths.length && (await bucket().remove(paths)).error) throw new Error('message deleted, but the stored file could not be erased.');
+}
+const markRead = async (ids, user_id) => ids.length && ok(await sb.from('message_receipts')
+  .upsert(ids.map(message_id => ({ message_id, user_id })), { onConflict: 'message_id,user_id', ignoreDuplicates: true }));
+const fileUrl = async (a, download) => ok(await bucket()
+  .createSignedUrl(a.storage_path, 300, download ? { download: a.file_name } : undefined)).signedUrl;
+function watchMessages(onChange) {
+  const ch = sb.channel('db-changes')
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'messages' }, onChange)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'message_receipts' }, onChange)
+    .subscribe(s => s === 'SUBSCRIBED' && onChange());
+  return () => sb.removeChannel(ch);
+}
+function watchOnline(uid, onSet) {
+  const ch = sb.channel('tars-online', { config: { presence: { key: uid } } });
+  ch.on('presence', { event: 'sync' }, () => onSet(Object.keys(ch.presenceState())))
+    .subscribe(s => s === 'SUBSCRIBED' && ch.track({}));
+  return () => sb.removeChannel(ch);
+}
+function typingChannel(cid, uid, onTyping) {
+  let timer, last = 0;
+  const ch = sb.channel(`typing:${cid}`).on('broadcast', { event: 'typing' }, ({ payload }) => {
+    if (payload.uid === uid) return;
+    onTyping(true); clearTimeout(timer); timer = setTimeout(() => onTyping(false), 2500);
+  }).subscribe();
+  return {
+    ping() { if (Date.now() - last > 1500) { last = Date.now(); ch.send({ type: 'broadcast', event: 'typing', payload: { uid } }); } },
+    close() { clearTimeout(timer); sb.removeChannel(ch); },
+  };
+}
+// Authorisation is enforced inside both Edge Functions, never here.
+const listUsers = async () => (await invoke('bright-handler', { action: 'list_users' })).users;
+const userAction = (action, username) => invoke('bright-handler', { action, username });
+const createUser = d => invoke('bright-handler', { action: 'create_user', ...d });
+const deleteUser = username => invoke('tars-gateway', { action: 'delete_user', username });
+const storage = async () => (await invoke('tars-gateway', { action: 'storage' })).usage;
+const $app = document.getElementById('app');
+function h(tag, props, ...kids) {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(props || {})) k in e ? e[k] = v : e.setAttribute(k, v);
+  e.append(...kids.flat().filter(k => k || k === 0)); return e;
+}
+const btn = (text, onclick, cls = '') => h('button', { type: 'button', textContent: text, onclick, className: cls });
+const time = t => new Date(t).toLocaleTimeString('en-GB');
+const REPLY = /^\[reply:([\w-]+)\]\n/;
+const plain = c => (c || '').replace(REPLY, '');
+const notifyOn = () => 'Notification' in window && Notification.permission === 'granted' && localStorage.getItem('tars-notify') === '1';
+function notifyButton() {
+  const label = () => 'notifications: ' + (notifyOn() ? 'on' : 'off');
+  const b = btn(label(), async () => {
+    if (!('Notification' in window)) return b.textContent = 'not supported on this device';
+    if (notifyOn()) localStorage.setItem('tars-notify', '0');
+    else if (await Notification.requestPermission() === 'granted') localStorage.setItem('tars-notify', '1');
+    b.textContent = label();
+  });
+  return b;
+}
+let S = null, note = '', recovering = false;
+
+function teardown() {
+  if (!S) return;
+  S.stop.forEach(f => f()); S.typing?.close(); document.removeEventListener('visibilitychange', S.visible); S = null;
+}
+
+function loginView() {
+  const user = h('input', { placeholder: 'username', ariaLabel: 'username', autocapitalize: 'none', autocomplete: 'username', required: true });
+  const pass = h('input', { placeholder: 'password', ariaLabel: 'password', type: 'password', autocomplete: 'current-password', required: true });
+  const status = h('p', { textContent: note, role: 'alert' });
+  const submit = h('button', { className: 'primary', textContent: 'login' });
+  const show = btn('show', () => { const hidden = pass.type === 'password'; pass.type = hidden ? 'text' : 'password'; show.textContent = hidden ? 'hide' : 'show'; });
+  const run = async fn => {
+    submit.disabled = reset.disabled = true; submit.textContent = 'please wait...'; status.textContent = '';
+    try { await fn(); } catch (e) { status.textContent = e.message; }
+    submit.disabled = reset.disabled = false; submit.textContent = 'login';
+  };
+  const reset = btn('forgot password', () => {
+    if (!user.value.trim()) return status.textContent = 'enter your username first.';
+    run(async () => { await forgot(user.value.trim()); status.textContent = 'if the account exists, a reset email has been sent.'; });
+  });
+  note = '';
+  $app.replaceChildren(h('form', { className: 'login', onsubmit: e => { e.preventDefault(); run(() => login(user.value.trim(), pass.value)); } },
+    h('h1', { textContent: 'T.A.R.S.' }), user, h('div', { className: 'row' }, pass, show), submit, reset, status));
+}
+
+function settingsView(back) {
+  const pw = h('input', { type: 'password', placeholder: 'new password', ariaLabel: 'new password', minLength: 10, maxLength: 72, required: true, autocomplete: 'new-password' });
+  const status = h('p', { role: 'status' });
+  const me = !recovering && S.me;
+  const usage = h('p', { className: 'pre', role: 'status' });
+  return h('div', { className: 'settings' },
+    btn(recovering ? 'continue' : 'back', back),
+    me && [h('h2', { textContent: 'account' }), h('p', { className: 'pre', textContent: `username: ${me.username}\ndisplay name: ${me.display_name || ''}\nrole: ${me.role}\nemail: ${S.email}` })],
+    h('h2', { textContent: recovering ? 'set a new password' : 'change password' }),
+    h('form', { className: 'row', onsubmit: async e => {
+      e.preventDefault(); status.textContent = 'saving...';
+      try { await changePassword(pw.value); pw.value = ''; status.textContent = 'password changed.'; } catch (x) { status.textContent = x.message; }
+    } }, pw, h('button', { className: 'primary', textContent: 'save' })),
+    status,
+    me && [h('h2', { textContent: 'notifications' }), notifyButton(),
+      me.role === 'admin' && [h('h2', { textContent: 'administration' }), btn('admin terminal', adminView), btn('storage usage', async () => {
+        usage.textContent = 'loading...';
+        try { const r = await storage(); usage.textContent = r.map(x => `${x.username}  ${(x.bytes / 1048576).toFixed(2)} MB`).join('\n') || 'no files stored.'; } catch (x) { usage.textContent = x.message; }
+      }), usage],
+      h('h2', { textContent: 'session' }), btn('logout', logout)].flat().filter(Boolean));
+}
+
+async function start(session) {
+  teardown();
+  const me$ = S = { uid: session.user.id, email: session.user.email, online: [], stop: [], seq: 0, cid: null };
+  S.search = h('input', { placeholder: 'search conversations or users', ariaLabel: 'search', oninput: () => renderNav() });
+  S.nav = h('nav'); S.head = h('header'); S.foot = h('footer');
+  S.error = h('p', { className: 'error', role: 'alert' }); S.pane = h('div', { className: 'pane' });
+  S.shell = h('div', { className: 'shell' }, h('aside', {}, S.head, S.search, S.nav, S.foot), h('main', {}, S.error, S.pane));
+  S.visible = () => { if (!document.hidden) reload(); };
+  $app.replaceChildren(h('p', { className: 'center', textContent: 'loading...' }));
+  idle();
+  await reload();
+  if (S !== me$) return;
+  S.stop.push(watchMessages(reload), watchOnline(S.uid, ids => { if (S !== me$) return; S.online = ids; renderNav(); status(); }));
+  document.addEventListener('visibilitychange', S.visible);
+}
+async function reload() {
+  const s = S; if (!s) return; const n = ++s.seq;
+  try {
+    const me = await myProfile(s.uid);
+    if (me.status !== 'active') { note = 'this account is disabled.'; return logout(); }
+    const inbox = await loadInbox(s.uid);
+    const fresh = inbox.recent.find(m => m.sender_id !== s.uid && !m.deleted_for_everyone);
+    if (s.seen && fresh && fresh.created_at > s.seen && document.hidden && notifyOn())
+      navigator.serviceWorker?.ready.then(r => r.showNotification('T.A.R.S.', { body: 'new message', icon: 'icon-192.png', tag: 'tars' }));
+    s.seen = inbox.recent[0]?.created_at || s.seen || '0';
+    if (S !== s || n !== s.seq) return;
+    s.me = me; s.inbox = inbox; s.error.textContent = '';
+    if (!s.shell.isConnected) {
+      s.head.replaceChildren(h('h2', { textContent: 'T.A.R.S.' }), h('small', { textContent: '@' + me.username }));
+      s.foot.replaceChildren(btn('settings', () => show(settingsView(goBack))));
+      $app.replaceChildren(s.shell);
+    }
+    renderNav(); if (s.cid) await loadChat();
+  } catch (e) {
+    if (S !== s) return;
+    if (s.shell.isConnected) s.error.textContent = e.message;
+    else $app.replaceChildren(h('div', { className: 'center' }, h('p', { textContent: e.message }), btn('retry', reload), btn('logout', logout)));
+  }
+}
+function placeMenu(d, log) {
+  const box = d.lastElementChild; box.classList.remove('up');
+  const area = log.getBoundingClientRect(), r = box.getBoundingClientRect();
+  if (r.bottom > area.bottom && d.getBoundingClientRect().top - area.top >= r.height) box.classList.add('up');
+  else if (r.bottom > area.bottom) box.scrollIntoView({ block: 'nearest' });
+}
+document.addEventListener('click', e => document.querySelectorAll('details.more[open]').forEach(d => { if (!d.contains(e.target)) d.open = false; }));
+const goBack = () => history.state?.view ? history.back() : idle();
+window.addEventListener('popstate', () => { if (S) idle(); });
+function leaveChat() { S.typing?.close(); S.typing = null; S.cid = null; S.status = null; }
+function show(...nodes) { if (!history.state?.view) history.pushState({ view: 1 }, ''); leaveChat(); S.shell.classList.add('open'); S.pane.replaceChildren(...nodes); if (S.inbox) renderNav(); }
+function idle() { leaveChat(); S.shell.classList.remove('open'); S.pane.replaceChildren(h('p', { className: 'center', textContent: 'select a conversation.' })); if (S.inbox) renderNav(); }
+const peerOf = cid => S.inbox.people.find(p => p.id === S.inbox.members.find(m => m.conversation_id === cid && m.user_id !== S.uid)?.user_id);
+
+function renderNav() {
+  if (!S?.inbox) return;
+  const q = S.search.value.toLowerCase(), match = p => `${p.username} ${p.display_name || ''}`.toLowerCase().includes(q);
+  const rows = [...new Set(S.inbox.members.map(m => m.conversation_id))].map(cid => {
+    const msgs = S.inbox.recent.filter(m => m.conversation_id === cid);
+    return { cid, peer: peerOf(cid), last: msgs[0], unread: msgs.filter(m => m.sender_id !== S.uid && !m.deleted_for_everyone && !m.message_receipts.some(r => r.user_id === S.uid)).length };
+  }).filter(r => r.peer && match(r.peer)).sort((a, b) => (b.last?.created_at || '').localeCompare(a.last?.created_at || ''));
+  const others = q ? S.inbox.people.filter(p => p.id !== S.uid && p.status === 'active' && match(p) && !rows.some(r => r.peer.id === p.id)) : [];
+  const name = p => h('span', {}, h('i', { className: S.online.includes(p.id) ? 'dot on' : 'dot', ariaLabel: S.online.includes(p.id) ? 'online' : 'offline' }), `@${p.username} `, h('small', { textContent: p.display_name || '' }));
+  const item = (cls, onclick, ...kids) => h('button', { type: 'button', className: cls, onclick }, ...kids);
+  S.nav.replaceChildren(
+    ...rows.map(r => item(r.cid === S.cid ? 'item active' : 'item', () => openChat(r.cid), name(r.peer), h('small', { textContent: r.last ? time(r.last.created_at) : '' }),
+      h('small', { className: 'preview', textContent: !r.last ? 'no messages yet' : r.last.deleted_for_everyone ? 'message deleted' : plain(r.last.content) }), r.unread ? h('b', { textContent: r.unread }) : '')),
+    ...others.map(p => item('item', async () => { try { const cid = await openDirect(p.id); S.search.value = ''; await reload(); openChat(cid); } catch (e) { S.error.textContent = e.message; } }, name(p), h('small', { textContent: 'new' }))));
+  if (!rows.length && !others.length) S.nav.append(h('p', { className: 'muted', textContent: q ? 'no results.' : 'no conversations. search for a user to start.' }));
+}
+
+function status() { if (S?.status) S.status.textContent = S.isTyping ? 'typing...' : S.online.includes(S.peer.id) ? 'online' : 'offline'; }
+async function openChat(cid) {
+  const peer = peerOf(cid); if (!peer) return;
+  let file = null, busy = false;
+  const tag = h('div', { className: 'file' });
+  const text = h('input', { placeholder: 'message', ariaLabel: 'message', maxLength: 3900, enterKeyHint: 'send', autocomplete: 'off', oninput: () => S.typing.ping() });
+  let replyTo = null;
+  const clear = () => { file = null; replyTo = null; tag.replaceChildren(); };
+  const pick = h('input', { type: 'file', hidden: true, accept: TYPES.join(), onchange: () => {
+    const f = pick.files[0]; pick.value = ''; if (!f) return;
+    if (!TYPES.includes(f.type) || f.size > 10485760) return S.error.textContent = 'only images or pdf files up to 10 mb are allowed.';
+    file = f; S.error.textContent = ''; tag.replaceChildren(f.name + ' ', btn('remove', clear));
+  } });
+  const sendBtn = h('button', { className: 'primary', textContent: 'send', onpointerdown: e => e.preventDefault() });
+  const form = h('form', { className: 'composer', onsubmit: async e => {
+    e.preventDefault(); const body = text.value.trim(); if (busy || (!body && !file)) return;
+    busy = true; sendBtn.textContent = '...'; S.error.textContent = ''; S.stick = true;
+    try { await send(cid, S.uid, body, file, replyTo); text.value = ''; clear(); await reload(); } catch (x) { if (S) S.error.textContent = x.message; }
+    busy = false; sendBtn.textContent = 'send';
+  } }, btn('+', () => pick.click()), pick, text, sendBtn);
+  const status$ = h('small');
+  const log = h('div', { className: 'log', onscroll: () => { S.stick = log.scrollHeight - log.scrollTop - log.clientHeight < 80; } }, h('p', { className: 'muted', textContent: 'loading...' }));
+  show(h('header', {}, btn('back', goBack, 'back'), h('h2', { textContent: '@' + peer.username }), status$), log, tag, form);
+  Object.assign(S, { cid, peer, log, status: status$, stick: true, isTyping: false });
+  S.typing = typingChannel(cid, S.uid, v => { if (S?.cid === cid) { S.isTyping = v; status(); } });
+  S.reply = m => { replyTo = m.id; tag.replaceChildren('replying to: ' + plain(m.content).slice(0, 60) + ' ', btn('cancel', clear)); text.focus(); };
+  new ResizeObserver(() => { if (S?.log === log && S.stick) log.scrollTop = log.scrollHeight; }).observe(log);
+  status(); renderNav(); await loadChat();
+}
+async function loadChat() {
+  const s = S, { cid, log, peer } = s;
+  const act = fn => async () => { s.error.textContent = ''; try { await fn(); } catch (e) { s.error.textContent = e.message; } };
+  await act(async () => {
+    const rows = (await loadMessages(cid)).filter(m => !s.inbox.hidden.has(m.id));
+    if (S !== s || s.cid !== cid || s.log !== log) return;
+    const top = log.scrollTop;
+    log.replaceChildren(...rows.map(m => {
+      const own = m.sender_id === s.uid, gone = m.deleted_for_everyone;
+      const files = gone ? [] : m.message_attachments.map(a => h('div', { className: 'file' }, `[${a.file_name}]`,
+        a.mime_type?.startsWith('image/') && btn('preview', act(async () => {
+          const box = h('div', { className: 'overlay', onclick: () => box.remove() }, h('img', { src: await fileUrl(a), alt: 'attachment preview' }), btn('close'));
+          s.pane.append(box);
+        })),
+        btn('download', act(async () => { h('a', { href: await fileUrl(a, true) }).click(); }))));
+      const quote = x => {
+        const id = !x.deleted_for_everyone && x.content?.match(REPLY)?.[1]; if (!id) return null;
+        const o = rows.find(r => r.id == id);
+        return h('div', { className: 'quote', textContent: !o ? 'original message unavailable' : o.deleted_for_everyone ? 'message deleted' : plain(o.content).slice(0, 80) });
+      };
+      const item = (label, fn) => btn(label, () => { s.menu = null; menu.open = false; fn(); });
+      const menu = h('details', { className: 'more', open: s.menu === m.id }, h('summary', { textContent: '⋮', ariaLabel: 'more' }), h('div', { className: 'menu' },
+        gone ? '' : item('copy', act(() => navigator.clipboard.writeText(plain(m.content)))),
+        gone ? '' : item('reply', () => s.reply(m)),
+        item('delete for me', act(async () => { await deleteForMe(m.id, s.uid); await reload(); })),
+        own && !gone && item('delete for everyone', act(async () => { if (confirm('delete this message for everyone?')) { await deleteForEveryone(m); await reload(); } }))));
+      menu.ontoggle = () => {
+        if (!menu.open) { if (s.menu === m.id) s.menu = null; return; }
+        s.menu = m.id;
+        log.querySelectorAll('details[open]').forEach(d => { if (d !== menu) d.open = false; });
+        placeMenu(menu, log);
+      };
+      return h('article', { className: own ? 'own' : '' },
+        h('div', {}, h('small', { textContent: `[${time(m.created_at)}] ` }), h('strong', { textContent: '@' + (own ? s.me.username : peer.username) })),
+        quote(m), h('p', {}, gone ? h('em', { textContent: 'message deleted' }) : plain(m.content)), files,
+        h('div', { className: 'actions' },
+          own && !gone && h('small', { textContent: m.message_receipts.some(r => r.user_id === peer.id) ? 'read' : 'sent' }),
+          menu));
+    }));
+    if (!rows.length) log.append(h('p', { className: 'muted', textContent: 'no messages yet.' }));
+    log.scrollTop = s.stick ? log.scrollHeight : top;
+    log.querySelectorAll('details[open]').forEach(d => placeMenu(d, log));
+    if (!document.hidden) await markRead(rows.filter(m => m.sender_id !== s.uid && !m.message_receipts.some(r => r.user_id === s.uid)).map(m => m.id), s.uid);
+  })();
+}
+
+const HELP = 'available commands:\nhelp\nuser list\nuser add <username> <email> <display name>\nuser disable <username>\nuser enable <username>\nuser reset <username>\nuser delete <username>\nstorage\nclear';
+function adminView() {
+  const out = h('div', { className: 'log terminal' }), prompt = h('span', { className: 'prompt', textContent: '$' });
+  const input = h('input', { ariaLabel: 'command', autocapitalize: 'none', autocomplete: 'off', spellcheck: false });
+  const history = []; let pos = 0, pending = null, busy = false;
+  const print = t => { out.append(h('pre', { textContent: t })); out.scrollTop = out.scrollHeight; };
+  const ask = (label, secret, run) => { pending = { label, secret, run }; prompt.textContent = label; input.type = secret ? 'password' : 'text'; };
+  const recall = step => { if (pending) return; pos = Math.max(0, Math.min(history.length, pos + step)); input.value = history[pos] || ''; };
+  async function exec(cmd) {
+    const [a, b, name, email, ...rest] = cmd.split(/\s+/);
+    const actions = { disable: 'disable_user', enable: 'enable_user', reset: 'send_password_reset' };
+    if (a === 'help') return print(HELP);
+    if (a === 'clear') return out.replaceChildren();
+    if (a === 'storage') { const r = await storage(); return print(r.length ? r.map(x => `${x.username}  ${(x.bytes / 1048576).toFixed(2)} MB`).join('\n') : 'no files stored.'); }
+    if (a === 'user' && b === 'list') return print((await listUsers()).map(u => `${u.username}  ${u.role}  ${u.status}`).join('\n'));
+    if (a === 'user' && b === 'add' && rest.length) return ask('password (10-72 chars):', true, async password => print((await createUser({ username: name, email, password, display_name: rest.join(' ') })).message));
+    if (a === 'user' && actions[b] && name) return print((await userAction(actions[b], name)).message);
+    if (a === 'user' && b === 'delete' && name) return ask(`delete ${name}? (yes/no):`, false, async v => print(v === 'yes' ? (await deleteUser(name)).message : 'cancelled.'));
+    print("error: unknown or incomplete command. type 'help'.");
+  }
+  input.onkeydown = e => { if (e.key === 'ArrowUp') recall(-1); if (e.key === 'ArrowDown') recall(1); };
+  const form = h('form', { className: 'composer', onsubmit: async e => {
+    e.preventDefault();
+    const p = pending, value = p?.secret ? input.value : input.value.trim();
+    if (!value || busy) return;
+    busy = true; input.value = ''; input.type = 'text'; pending = null; prompt.textContent = '$';
+    print(p ? `${p.label} ${p.secret ? '********' : value}` : `${S.me.username}@tars:~$ ${value}`);
+    if (!p) { history.push(value); pos = history.length; }
+    print('working...'); const wait = out.lastChild;
+    try { await (p ? p.run(value) : exec(value)); } catch (x) { print('error: ' + x.message); }
+    wait.remove(); busy = false;
+  } }, prompt, input, btn('↑', () => recall(-1)), h('button', { className: 'primary', textContent: 'run' }));
+  show(h('header', {}, btn('back', goBack, 'back'), h('h2', { textContent: 'admin terminal' })), out, form);
+  print("t.a.r.s. admin terminal\ntype 'help' to view available commands.");
+}
+
+if (!sb) $app.replaceChildren(h('p', { className: 'center', textContent: 'configuration missing: set SUPABASE_KEY.' }));
+else {
+  $app.replaceChildren(h('p', { className: 'center', textContent: 'loading...' }));
+  // Deferred: calling Supabase inside this callback can deadlock the client
+  sb.auth.onAuthStateChange((event, session) => setTimeout(() => {
+    if (event === 'PASSWORD_RECOVERY') {
+      recovering = true; teardown();
+      $app.replaceChildren(settingsView(() => { recovering = false; start(session); }));
+    } else if (recovering) return;
+    else if (!session) { teardown(); loginView(); }
+    else if (S?.uid !== session.user.id) start(session);
+  }, 0));
+}
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+</script></body></html>
